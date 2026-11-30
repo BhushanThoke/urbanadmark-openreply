@@ -17,9 +17,9 @@ x-openreply: &openreply
     DATABASE_URL: postgresql://openreply:${POSTGRES_PASSWORD}@postgres:5432/openreply
     REDIS_URL: redis://redis:6379
 
-    RESEND_API_KEY: ${RESEND_API_KEY:?Required}
-    EMAIL_FROM: ${EMAIL_FROM:?Required}
-    ALLOWED_EMAILS: ${ALLOWED_EMAILS:?Required}
+    RESEND_API_KEY: ${RESEND_API_KEY:-}
+    EMAIL_FROM: ${EMAIL_FROM:?-}
+    ALLOWED_EMAILS: ${ALLOWED_EMAILS:?-}
 
     META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-v25.0}
     INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}

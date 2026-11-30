@@ -1,35 +1,119 @@
-# OpenReply — Local Development Services
-# Run: docker-compose up -d
+
+name: urbanadmark-openreply
+
+x-openreply: &openreply
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: urbanadmark-openreply:latest
+  restart: unless-stopped
+  environment: &shared-env
+    NODE_ENV: production
+    NEXTAUTH_URL: ${NEXTAUTH_URL:?Required}
+    NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Required}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Required}
+    CRON_SECRET: ${CRON_SECRET:?Required}
+
+    DATABASE_URL: postgresql://openreply:${POSTGRES_PASSWORD}@postgres:5432/openreply
+    REDIS_URL: redis://redis:6379
+
+    RESEND_API_KEY: ${RESEND_API_KEY:?Required}
+    EMAIL_FROM: ${EMAIL_FROM:?Required}
+    ALLOWED_EMAILS: ${ALLOWED_EMAILS:?Required}
+
+    META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-v25.0}
+    INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+    INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+    FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+    WEBHOOK_VERIFY_TOKEN: ${WEBHOOK_VERIFY_TOKEN:-}
+    META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+    META_APP_ID: ${META_APP_ID:-}
+
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
 
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: openreply
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: openreply
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - openreply_postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U openreply -d openreply"]
+      interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+    networks:
+      - default
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    restart: unless-stopped
     volumes:
-      - redisdata:/data
+      - openreply_redis:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+    networks:
+      - default
+
+  web:
+    <<: *openreply
+    command:
+      - sh
+      - -c
+      - npx prisma migrate deploy && exec npm run start
+    expose:
+      - "3000"
+    networks:
+      - default
+      - dokploy-network
+    labels:
+      - traefik.docker.network=dokploy-network
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/health').then(() => process.exit(0), () => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  worker:
+    <<: *openreply
+    command: ["npm", "run", "worker"]
+    networks:
+      - default
+
+  cron:
+    <<: *openreply
+    command: ["sh", "scripts/cron.sh"]
+    environment:
+      <<: *shared-env
+      CRON_BASE_URL: http://web:3000
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - default
 
 volumes:
-  pgdata:
-  redisdata:
+  openreply_postgres:
+  openreply_redis:
+
+networks:
+  default:
+    driver: bridge
+  dokploy-network:
+    external: true
